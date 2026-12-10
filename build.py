@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import os
+import re
 import statistics
 import zipfile
 from datetime import datetime
@@ -23,6 +24,7 @@ OUT = os.path.join(ROOT, "docs", "index.html")
 TEMPLATE = os.path.join(ROOT, "template.html")
 LEAGUES_FILE = os.path.join(ROOT, "leagues.json")
 SITE_FILE = os.path.join(ROOT, "site.json")
+PLAYERS_FILE = os.path.join(ROOT, "players.json")  # optional {display name: player id} for renamed players
 AVATARS_FILE = os.path.join(ROOT, "avatars.json")  # optional {player id: photo url} overrides
 # Music League serves each player's profile photo (from Spotify) at a URL built from their id.
 AVATAR_URL = "https://musicleague-user-assets.b-cdn.net/users/{id}/images/profile?aspect_ratio=1%3A1&height=144&optimizer=image&quality=75&width=144"
@@ -98,11 +100,78 @@ def read_league(path):
         return {k: table(k) for k in ("competitors", "rounds", "submissions", "votes")}
 
 
-def main():
+def read_sections(path):
+    """Newer Music League exports are one CSV holding [rounds], [submissions], [votes]... sections."""
+    sections, name, rows = {}, None, []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for row in csv.reader(f):
+            if len(row) == 1 and re.fullmatch(r"\[\w+\]", row[0].strip()):
+                if name:
+                    sections[name] = rows
+                name, rows = row[0].strip()[1:-1], []
+            elif row and any(cell.strip() for cell in row):
+                rows.append(row)
+    if name:
+        sections[name] = rows
+    return {k: [dict(zip(v[0], r)) for r in v[1:]] for k, v in sections.items() if v}
+
+
+def read_csv_export(path, lid, name_to_id):
+    """Turn a one-file CSV export into the same tables the zip exports have.
+
+    These exports name players by display name only, so names are matched to the
+    player ids from the zip exports (plus players.json for anyone who renamed).
+    """
+    sec = read_sections(path)
+    pid = lambda n: name_to_id.get(n.strip()) or "name:" + n.strip()
+    rid = lambda pos: f"{lid}:{pos}"
+    rounds = [{"ID": rid(r["position"]), "Created": r["opens_at"], "Name": r["title"],
+               "Description": r.get("description", ""), "Playlist URL": ""} for r in sec.get("rounds", [])]
+    closes = {rid(r["position"]): r.get("voting_closes_at") or r["opens_at"] for r in sec.get("rounds", [])}
+    subs, track = [], {}
+    for r in sec.get("submissions", []):
+        uri = "spotify:track:" + r["spotify_track_id"]
+        track[(r["round_position"], r["submitter_display_name"].strip())] = uri
+        subs.append({"Spotify URI": uri, "Title": r["song_title"], "Album": "", "Artist(s)": r["song_artist"],
+                     "Submitter ID": pid(r["submitter_display_name"]), "Created": r["submitted_at"],
+                     "Comment": r.get("comment", ""), "Round ID": rid(r["round_position"]), "Visible To Voters": "Yes"})
+    votes = []
+    for r in sec.get("votes", []):
+        uri = track.get((r["round_position"], r["submitter_display_name"].strip()))
+        if uri:
+            votes.append({"Spotify URI": uri, "Voter ID": pid(r["voter_display_name"]),
+                          "Created": closes.get(rid(r["round_position"]), ""), "Points Assigned": r["points"],
+                          "Comment": "", "Round ID": rid(r["round_position"])})
+    names = {r["submitter_display_name"] for r in sec.get("submissions", [])}
+    names |= {r["voter_display_name"] for r in sec.get("votes", [])}
+    names |= {r["player_display_name"] for r in sec.get("standings", [])}
+    return {"competitors": [{"ID": pid(n), "Name": n.strip()} for n in sorted(names)],
+            "rounds": rounds, "submissions": subs, "votes": votes}
+
+
+def load_exports():
+    """Every league in data/: Music League zip exports, then one-file CSV exports (newest per league)."""
     raw = {}
     for fn in sorted(os.listdir(DATA)):
         if fn.endswith(".zip"):
             raw[fn[:-4]] = read_league(os.path.join(DATA, fn))
+    name_to_id = {}
+    for L in raw.values():
+        for c in L["competitors"]:
+            name_to_id[c["Name"].strip()] = c["ID"]
+    name_to_id.update(load_json(PLAYERS_FILE, {}))
+    newest = {}
+    for fn in sorted(os.listdir(DATA)):
+        m = re.fullmatch(r"(.+?)(?:-export-(\d{4}-\d{2}-\d{2}))?\.csv", fn)
+        if m:
+            newest[m.group(1)] = fn  # sorted, so a later export date wins
+    for lid, fn in newest.items():
+        raw[lid] = read_csv_export(os.path.join(DATA, fn), lid, name_to_id)
+    return raw
+
+
+def main():
+    raw = load_exports()
 
     # Order leagues by when the first song was submitted
     def start(lid):
@@ -236,7 +305,7 @@ def main():
         "site": site_cfg,
         "built": datetime.now().strftime("%B %-d, %Y"),
         "players": [pname[p] for p in pids],
-        "avatars": [avatars.get(p) or AVATAR_URL.format(id=p) for p in pids],
+        "avatars": [avatars.get(p) or (AVATAR_URL.format(id=p) if re.fullmatch(r"[0-9a-f]{32}", p) else None) for p in pids],
         "leagues": leagues,
         "rounds": rounds,
         "subs": subs,

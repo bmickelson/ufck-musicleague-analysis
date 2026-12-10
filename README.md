@@ -6,7 +6,7 @@ Live site: https://bmickelson.github.io/ufck-musicleague-analysis/
 
 ## Rebuilding
 
-1. Put each league's Music League export zip in `data/` (the zip's file name is the league id).
+1. Put each league's Music League export in `data/`: the older zip exports (file name is the league id) or the newer one-file CSV exports (`<league>-export-<date>.csv`). CSV exports name players by display name; if someone renamed, map the new name to their player id in `players.json`.
 2. `python3 enrich.py` looks up release years, lengths, cover art (Spotify) and genres (MusicBrainz). It caches results in `cache/`, so reruns only fetch new songs.
 3. `python3 build.py` writes `docs/index.html`.
 

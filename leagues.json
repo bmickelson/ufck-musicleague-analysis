@@ -178,5 +178,9 @@
     "name": "The Nefferendum",
     "speed": "accelerated",
     "turbo": false
+  },
+  "ufck-music-league-night-moves": {
+    "name": "ufck Music League: Night Moves",
+    "turbo": false
   }
 }

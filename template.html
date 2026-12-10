@@ -328,7 +328,7 @@ const count = (arr, f) => { const m = new Map(); for (const x of arr) { const k 
 const top = (m, k = 10) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, k);
 const plural = (n, w, ws) => n0(n) + " " + (n === 1 ? w : (ws || w + "s"));
 const listNames = a => a.length <= 1 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
-const leagueUrl = l => "https://app.musicleague.com/l/" + l.id + "/";
+const leagueUrl = l => /^[0-9a-f]{32}$/.test(l.id) ? "https://app.musicleague.com/l/" + l.id + "/" : null;
 const roundName = s => R[s.round].name;
 const finish = s => s.of > 1 ? (s.of - s.rank) / (s.of - 1) : null;
 const normT = t => t.toLowerCase().replace(/\s+-\s+.*$/, "").replace(/\s*[\(\[][^)\]]*[\)\]]/g, "").replace(/&/g, "and").replace(/[^a-z0-9]+/g, "");
@@ -451,7 +451,7 @@ addSection("songs", "Song lookup", "Song lookup", "Has it been picked before?",
     const c = l.champ != null ? players[l.champ] : null;
     const runner = l.standings[1];
     return `<article class="lg"><div class="no"><span>No. ${l.i + 1}</span><span>${dateFmt(l.start)} · ${plural(l.players.length, "player")}</span></div>
-      <div class="nm"><a href="${leagueUrl(l)}" target="_blank" rel="noopener">${esc(l.name)}</a></div>
+      <div class="nm">${leagueUrl(l) ? `<a href="${leagueUrl(l)}" target="_blank" rel="noopener">${esc(l.name)}</a>` : esc(l.name)}</div>
       <div class="rounds-line">${esc(l.rounds.slice(0, 3).map(r => R[r].name).join(" · "))}${l.rounds.length > 3 ? ` · +${l.rounds.length - 3} more` : ""}</div>
       ${c ? `<div class="champ"><b class="withav">${av(c.i)}<span>${esc(c.name)}</span> ${c.titles > 1 ? `<span class="chip">${c.titles}× champ</span>` : ""}</b><span class="num">${n0(l.standings[0][1])} pts</span></div>
       <div class="rounds-line">${l.co ? "Tied for first" : `+${n0(l.margin)} on ${esc(P[runner[0]])}`}</div>` : `<div class="rounds-line">No votes yet</div>`}

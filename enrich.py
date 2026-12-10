@@ -43,14 +43,8 @@ def save_cache(name, obj):
 
 
 def all_submissions():
-    subs = []
-    for fn in sorted(os.listdir(DATA)):
-        if not fn.endswith(".zip"):
-            continue
-        with zipfile.ZipFile(os.path.join(DATA, fn)) as z:
-            text = z.read("submissions.csv").decode("utf-8-sig")
-        subs.extend(csv.DictReader(io.StringIO(text)))
-    return subs
+    from build import load_exports  # reads zip and one-file CSV exports alike
+    return [s for L in load_exports().values() for s in L["submissions"]]
 
 
 def get(url, tries=4, ua=UA):
